@@ -246,6 +246,33 @@ class AbstractBranchBuildStrategyExtensionTest {
     }
 
     @Test
+    void should_resolveFirstParent_whenLastBuiltRevisionNullAndNotChangeRequest() {
+        // given
+        Set<String> includedRegions = Sets.newHashSet("**/*.java");
+        Set<String> paths = Sets.newHashSet("src/main/java/A.java");
+        TestBranchBuildStrategy buildStrategy = new TestBranchBuildStrategy(INCLUDED, includedRegions, paths);
+
+        SCM scm = mock(SCM.class);
+        given(source.build(head, currRevision)).willReturn(scm);
+
+        GitSCMFileSystem fileSystem = mock(GitSCMFileSystem.class);
+
+        SCMSourceOwner owner = mock(SCMSourceOwner.class);
+        given(source.getOwner()).willReturn(owner);
+
+        try (MockedStatic<BranchBuildStrategyHelper> mockedHelper = mockStatic(BranchBuildStrategyHelper.class)) {
+            mockedHelper.when(() -> BranchBuildStrategyHelper.buildSCMFileSystem(source, head, currRevision, scm, owner)).thenReturn(fileSystem);
+            mockedHelper.when(() -> BranchBuildStrategyHelper.resolveFirstParent(fileSystem, head, currRevision)).thenReturn(null);
+
+            // when
+            buildStrategy.isAutomaticBuild(source, head, currRevision, null, lastSeenRevision, listener);
+
+            // then
+            mockedHelper.verify(() -> BranchBuildStrategyHelper.resolveFirstParent(fileSystem, head, currRevision));
+        }
+    }
+
+    @Test
     void should_return_FALSE_when_patternsPresentAndStrategyExcludedAndLastBuiltRevisionNull() {
         // given
         Set<String> excludedRegions = Sets.newHashSet("*.md");

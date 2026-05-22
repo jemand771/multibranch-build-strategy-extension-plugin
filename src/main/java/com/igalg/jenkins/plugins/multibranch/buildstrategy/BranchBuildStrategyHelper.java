@@ -34,6 +34,9 @@ import java.util.logging.Logger;
 import java.util.stream.Collectors;
 
 import org.apache.commons.lang.StringUtils;
+import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.revwalk.RevCommit;
+import org.eclipse.jgit.revwalk.RevWalk;
 
 import hudson.plugins.git.GitChangeLogParser;
 import hudson.plugins.git.GitChangeSet;
@@ -62,6 +65,49 @@ final class BranchBuildStrategyHelper {
             return builder.build(source, head, new AbstractGitSCMSource.SCMRevisionImpl(head, currRevision.toString().substring(0, 40)));
         } else {
             return builder.build(owner, scm, currRevision);
+        }
+    }
+
+    /**
+     * Resolve the first-parent revision of {@code currRevision} on {@code head}, so that an
+     * initial build of a regular branch can compare against the immediately preceding commit
+     * instead of full branch history. Returns {@code null} if not possible (non-git filesystem,
+     * root commit, lookup failure).
+     */
+    static SCMRevision resolveFirstParent(SCMFileSystem fileSystem, SCMHead head, SCMRevision currRevision) {
+        if (!(fileSystem instanceof GitSCMFileSystem) || currRevision == null) {
+            return null;
+        }
+        final String currSha;
+        if (currRevision instanceof AbstractGitSCMSource.SCMRevisionImpl) {
+            currSha = ((AbstractGitSCMSource.SCMRevisionImpl) currRevision).getHash();
+        } else {
+            final String s = currRevision.toString();
+            if (s.length() < HASH_LENGTH) {
+                return null;
+            }
+            currSha = s.substring(0, HASH_LENGTH);
+        }
+        try {
+            final String parentSha = ((GitSCMFileSystem) fileSystem).invoke(repo -> {
+                try (RevWalk walk = new RevWalk(repo)) {
+                    final RevCommit commit = walk.parseCommit(ObjectId.fromString(currSha));
+                    if (commit.getParentCount() == 0) {
+                        return null;
+                    }
+                    return commit.getParent(0).getName();
+                }
+            });
+            if (parentSha == null) {
+                return null;
+            }
+            return new AbstractGitSCMSource.SCMRevisionImpl(head, parentSha);
+        } catch (final Exception e) {
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            LOGGER.warning(() -> String.format("Could not resolve first parent of %s: %s", currSha, e));
+            return null;
         }
     }
 

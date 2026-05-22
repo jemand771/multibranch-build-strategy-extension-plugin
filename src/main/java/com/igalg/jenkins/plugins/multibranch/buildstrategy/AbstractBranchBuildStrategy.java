@@ -86,9 +86,18 @@ public abstract class AbstractBranchBuildStrategy extends BranchBuildStrategy {
                 return build;
             }
 
-            // If this is the first build of a change request, compare against the target.
-            if (lastBuiltRevision == null && currRevision instanceof ChangeRequestSCMRevision) {
-                lastBuiltRevision = ((ChangeRequestSCMRevision) currRevision).getTarget();
+            // On the first build of a branch, give the change-set computation something to compare against.
+            // For change requests, compare against the target (PR #52 / JENKINS-67128).
+            // For regular branches, fall back to the immediate parent of HEAD — otherwise
+            // changesSince(null) returns the full branch history and the include/exclude region
+            // check matches on any historical commit (the original JENKINS-67128 symptom for
+            // branch-discovery sources).
+            if (lastBuiltRevision == null) {
+                if (currRevision instanceof ChangeRequestSCMRevision) {
+                    lastBuiltRevision = ((ChangeRequestSCMRevision) currRevision).getTarget();
+                } else {
+                    lastBuiltRevision = BranchBuildStrategyHelper.resolveFirstParent(fileSystem, head, currRevision);
+                }
             }
 
             // collect all changes from previous build
